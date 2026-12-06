@@ -1051,7 +1051,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         flags: "-t, --type <type>",
         description:
-          "Resource type: backend, frontend, worker, mcp, agent, inference, bring-your-own, database, queue, storage, mail, payment, sdk",
+          "Resource type: backend, frontend, worker, mcp, agent, inference, bring-your-own, database, queue, storage, mail, payment, sdk (register an existing package with a service.json)",
         defaultValue: "backend",
       },
       {
@@ -1466,7 +1466,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         name: "regenerate",
         path: ["config", "regenerate"],
-        description: "Regenerate all 4 master config files from .flisk/project.json",
+        description: "Regenerate the master config files from .flisk/project.json",
         aliases: [],
         hidden: false,
         hasAction: true,
@@ -1856,7 +1856,11 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
             defaultValue: "MAINTAINERS.md",
           },
         ],
-        helpTexts: {},
+        helpTexts: {
+          after: [
+            "\nExamples:\n  flisk maintainers check\n  flisk maintainers check docs/project/MAINTAINERS.md",
+          ],
+        },
         subcommands: [],
       },
     ],

@@ -34,7 +34,7 @@ import { applyLocalScaffold, isLocalScaffoldType, LOCAL_SCAFFOLD_TYPE_LIST, loca
 import { ResourceFilePlan } from "../utils/resource-plan.js";
 import { findPortOwner, reserveResourcePort, resourcePortReservation, } from "../utils/resource-port-reservation.js";
 import { BASE_PATH_PATTERN, healthCheckPathOf, isHealthCheckDisabled, SERVICE_MANIFEST_SCHEMA_URL, SERVICE_MANIFEST_SCHEMA_VERSION, } from "../utils/service-manifest.js";
-import { discoverResources } from "../utils/services.js";
+import { discoverResources, discoverServiceManifestPaths } from "../utils/services.js";
 import { suggestClosest } from "../utils/suggestions.js";
 import { trimChars, trimEndChars, trimStartChars } from "../utils/trim-chars.js";
 import { createKebabCaseValidator, isPathSafe, validateResourceName, validateStackName, } from "../utils/validation.js";
@@ -141,9 +141,18 @@ export function assertInfraPresetOptions(framework, options) {
     if (options.port !== undefined) {
         throw new FliskError(`--port cannot be used with --framework ${framework}: the image listens on ${INFRA_PRESETS[framework].port}.`, ["Drop --port; other services reach it on the Docker network by its name"]);
     }
-    if (options.image !== undefined && !/^[A-Za-z0-9._/:@-]+$/.test(options.image)) {
+    assertResourceImage(options.image);
+}
+// Docker repository paths are lowercase. Registry hosts and tags may contain uppercase letters.
+const IMAGE_PATH_COMPONENT = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
+const REGISTRY_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
+const IMAGE_REGISTRY = `(?:${REGISTRY_LABEL}(?:\\.${REGISTRY_LABEL})*|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?`;
+const IMAGE_REFERENCE = new RegExp(`^(?:${IMAGE_REGISTRY}/)?${IMAGE_PATH_COMPONENT}(?:/${IMAGE_PATH_COMPONENT})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:[A-Fa-f0-9]{32,})?$`);
+function assertResourceImage(image) {
+    // A terminal newline can satisfy JavaScript's $ anchor.
+    if (image !== undefined && (image.trim() !== image || !IMAGE_REFERENCE.test(image))) {
         throw new FliskError("--image must be an image reference such as ghcr.io/acme/app:1.0.", [
-            "Pass one image reference without spaces or line breaks",
+            "Use a lowercase repository name and provide a tag or digest only when it is complete",
         ]);
     }
 }
@@ -991,7 +1000,7 @@ export function resourceNoInputError(cause, typed, prompt = "stack") {
 export const resourceCommand = addResourceListHint(addYesOption(new Command("resource")))
     .description("Create a new resource (service) from scratch, or register an existing one")
     .argument("[name]", "Resource name (kebab-case)")
-    .option("-t, --type <type>", "Resource type: backend, frontend, worker, mcp, agent, inference, bring-your-own, database, queue, storage, mail, payment, sdk", DEFAULT_RESOURCE_TYPE)
+    .option("-t, --type <type>", "Resource type: backend, frontend, worker, mcp, agent, inference, bring-your-own, database, queue, storage, mail, payment, sdk (register an existing package with a service.json)", DEFAULT_RESOURCE_TYPE)
     .option("--framework <id>", "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3 (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq; storage minio (default); mail mailpit (default); payment stripe-mock (default)")
     .option("--frameworks", "List registered frameworks for the resource type and exit (--type frontend, --type backend, --type database, --type queue, --type storage, --type mail, --type payment)")
     .option("--language <id>", "Backend language: bun (default), python, go, rust, node")
@@ -1394,8 +1403,8 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
             ]);
         }
         if (resourceType === "sdk" && !hasServiceJson) {
-            throw new FliskError(`No service.json in ${finalResourcePath}`, [
-                'Add one with "appType": "sdk", then run this again to register it',
+            throw new FliskError(`--type sdk registers an existing package. Add a service.json in ${finalResourcePath} first.`, [
+                'Create the package and give its service.json an "appType" of "sdk", then run this command again',
             ]);
         }
         const shouldRegisterExisting = options.registerExisting ||
@@ -1822,6 +1831,7 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         }
         // Handle bring-your-own type
         if (resourceType === BRING_YOUR_OWN_TYPE) {
+            assertResourceImage(options.image);
             if (!options.dryRun)
                 console.log(chalk.blue("\n📁 Creating bring-your-own resource..."));
             // Parse port option
@@ -2271,7 +2281,11 @@ This file contains the resource configuration for Flisk.
                 `so ${pathAdjustedFrom} would never be started by \`flisk up\`.`));
             console.log(chalk.gray("   Use --path to choose another folder."));
         }
-        else if (!isPathDiscovered(projectRoot, finalResourcePath, discoveryPaths)) {
+        else if (options.local
+            ? // A --local resource runs as a local process that `flisk up` finds by walking the project for
+                // service.json, so ask that same walk rather than matching discovery.paths (#114).
+                !discoverServiceManifestPaths(projectRoot).some((manifestPath) => resolve(manifestPath) === resolve(fullPath, "service.json"))
+            : !isPathDiscovered(projectRoot, finalResourcePath, discoveryPaths)) {
             console.log(chalk.yellow(`\n⚠️  ${finalResourcePath} is outside discovery.paths ${JSON.stringify(discoveryPaths)}, ` +
                 "so `flisk up` will not start this resource."));
             console.log(chalk.gray("   Add a matching pattern to discovery.paths in .flisk/project.json and run `flisk config regenerate`."));
