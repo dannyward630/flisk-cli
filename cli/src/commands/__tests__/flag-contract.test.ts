@@ -459,13 +459,17 @@ describe("flag contract: --json", () => {
       expect(result.status).toBe(1);
       // `status` may find a running project from another test worker or the host.
       // Its advice changes, but the outside-project error contract is the same.
-      const message = /Could not find project root|Not in a Flisk project, and \d+ Flisk projects? (?:is|are) running/;
+      const message =
+        /Could not find project root|Not in a Flisk project, and \d+ Flisk projects? (?:is|are) running/;
       expect(result.stderr).toMatch(message);
       expect(result.stderr).not.toMatch(/^\{/m);
       const envelope = parseOneEnvelope(result.stdout);
       expect(envelope.data).toBeNull();
       expect(envelope.errors).toEqual([
-        expect.objectContaining({ code: "NOT_IN_PROJECT", message: expect.stringMatching(message) }),
+        expect.objectContaining({
+          code: "NOT_IN_PROJECT",
+          message: expect.stringMatching(message),
+        }),
       ]);
     },
   );

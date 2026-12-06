@@ -929,7 +929,7 @@ function upVersionFloor(run) {
         }
         catch (error) {
             if (error instanceof FliskError)
-                return run.failError(error);
+                run.failError(error);
             throw error;
         }
     }

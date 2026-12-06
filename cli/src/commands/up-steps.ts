@@ -1433,7 +1433,7 @@ function upVersionFloor(run: UpRun): void {
     try {
       readProjectJson(run.versionRoot, { rejectInvalid: true });
     } catch (error) {
-      if (error instanceof FliskError) return run.failError(error);
+      if (error instanceof FliskError) run.failError(error);
       throw error;
     }
   }
