@@ -457,11 +457,16 @@ describe("flag contract: --json", () => {
     ({ command }) => {
       const result = runFlisk([...command, "--json"], { cwd: createTempDir() });
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("Could not find project root");
+      // `status` may find a running project from another test worker or the host.
+      // Its advice changes, but the outside-project error contract is the same.
+      const message = /Could not find project root|Not in a Flisk project, and \d+ Flisk projects? (?:is|are) running/;
+      expect(result.stderr).toMatch(message);
       expect(result.stderr).not.toMatch(/^\{/m);
       const envelope = parseOneEnvelope(result.stdout);
       expect(envelope.data).toBeNull();
-      expect(envelope.errors).toHaveLength(1);
+      expect(envelope.errors).toEqual([
+        expect.objectContaining({ code: "NOT_IN_PROJECT", message: expect.stringMatching(message) }),
+      ]);
     },
   );
 });
