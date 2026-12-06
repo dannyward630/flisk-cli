@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createTempProject, parseEnvelope, runFlisk } from "../../test-support/index.js";
+import { MASTER_CONFIG_FILES } from "../../utils/constants.js";
 
 const commands = ["status", "stacks", "resources"];
 const service = {
@@ -45,5 +46,32 @@ describe("read-only reports with a malformed project manifest", () => {
     const result = runFlisk([command, "--json"], { cwd: root });
     expect(result.status).toBe(0);
     expect(parseEnvelope(result.stdout).errors).toEqual([]);
+  });
+});
+
+describe("project --check validates the existing manifest", () => {
+  it.each([
+    ['{"project":', "Could not parse project.json"],
+    ['{"project":{"name":42}}', "project.name"],
+  ])("rejects %s even when every generated file exists", (projectJson, message) => {
+    const root = createTempProject({ projectJson });
+    const generated = join(root, ".flisk", ".flisk-out");
+    mkdirSync(generated, { recursive: true });
+    for (const file of MASTER_CONFIG_FILES) writeFileSync(join(generated, file), "existing output");
+    const manifest = join(root, ".flisk", "project.json");
+
+    const json = runFlisk(["project", "--check", "--json"], { cwd: root });
+    expect(json.status).toBe(1);
+    expect(parseEnvelope(json.stdout)).toMatchObject({
+      data: null,
+      errors: [{ code: "CONFIG_INVALID", message: expect.stringContaining(message) }],
+    });
+    const human = runFlisk(["project", "--check"], { cwd: root });
+    expect(human.status).toBe(1);
+    expect(human.stderr).toContain(message);
+    expect(readFileSync(manifest, "utf8")).toBe(projectJson);
+    for (const file of MASTER_CONFIG_FILES) {
+      expect(readFileSync(join(generated, file), "utf8")).toBe("existing output");
+    }
   });
 });
